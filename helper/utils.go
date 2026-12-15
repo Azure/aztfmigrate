@@ -11,6 +11,7 @@ import (
 	"github.com/hashicorp/hcl/v2"
 	"github.com/hashicorp/hcl/v2/hclsyntax"
 	"github.com/hashicorp/hcl/v2/hclwrite"
+	"github.com/zclconf/go-cty/cty"
 	ctyJson "github.com/zclconf/go-cty/cty/json"
 )
 
@@ -186,7 +187,7 @@ func ToHclSearchReplace(input interface{}, search []string, replacement []string
 				return replacement[i], true
 			}
 		}
-		return fmt.Sprintf(`"%s"`, strings.ReplaceAll(value, "\"", "\\\"")), false
+		return string(hclwrite.TokensForValue(cty.StringVal(value)).Bytes()), false
 	default:
 		return fmt.Sprintf("%v", value), false
 	}
@@ -206,11 +207,8 @@ func GetValueFromExpression(tokens hclwrite.Tokens) interface{} {
 }
 
 func quotedKey(input string) string {
-	if len(input) == 0 {
+	if hclsyntax.ValidIdentifier(input) {
 		return input
 	}
-	if strings.Contains(input, ".") || strings.Contains(input, "/") || input[0] == '$' || input[0] >= '0' && input[0] <= '9' {
-		return fmt.Sprintf("\"%s\"", input)
-	}
-	return input
+	return string(hclwrite.TokensForValue(cty.StringVal(input)).Bytes())
 }
