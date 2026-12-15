@@ -102,7 +102,7 @@ func ReplaceGenericOutputs(workingDirectory string, outputs []Output) error {
 				continue
 			}
 			if block != nil {
-				replaceOutputReferences(block, replacements)
+				replaceOutputs(block, replacements)
 			}
 		}
 		if err := os.WriteFile(filepath.Join(workingDirectory, file.Name()), hclwrite.Format(f.Bytes()), 0600); err != nil { // #nosec G703
@@ -112,26 +112,7 @@ func ReplaceGenericOutputs(workingDirectory string, outputs []Output) error {
 	return nil
 }
 
-func outputReplacements(outputs []Output) map[string]string {
-	replacements := make(map[string]string, len(outputs))
-	for _, output := range outputs {
-		// Parse expressions to support Terraform's legacy dotted numeric indexes.
-		oldExpr, oldDiags := hclsyntax.ParseExpression([]byte(output.OldName), "", hcl.InitialPos)
-		newExpr, newDiags := hclsyntax.ParseExpression([]byte(output.NewName), "", hcl.InitialPos)
-		oldRef, oldOK := oldExpr.(*hclsyntax.ScopeTraversalExpr)
-		newRef, newOK := newExpr.(*hclsyntax.ScopeTraversalExpr)
-		if oldDiags.HasErrors() || newDiags.HasErrors() || !oldOK || !newOK {
-			continue
-		}
-		oldName := string(hclwrite.TokensForTraversal(oldRef.Traversal).Bytes())
-		if _, exists := replacements[oldName]; !exists {
-			replacements[oldName] = string(hclwrite.TokensForTraversal(newRef.Traversal).Bytes())
-		}
-	}
-	return replacements
-}
-
-func replaceOutputReferences(block *hclwrite.Block, replacements map[string]string) {
+func replaceOutputs(block *hclwrite.Block, replacements map[string]string) {
 	if len(replacements) == 0 {
 		return
 	}
@@ -173,8 +154,27 @@ func replaceOutputReferences(block *hclwrite.Block, replacements map[string]stri
 		}
 	}
 	for _, child := range block.Body().Blocks() {
-		replaceOutputReferences(child, replacements)
+		replaceOutputs(child, replacements)
 	}
+}
+
+func outputReplacements(outputs []Output) map[string]string {
+	replacements := make(map[string]string, len(outputs))
+	for _, output := range outputs {
+		// Parse expressions to support Terraform's legacy dotted numeric indexes.
+		oldExpr, oldDiags := hclsyntax.ParseExpression([]byte(output.OldName), "", hcl.InitialPos)
+		newExpr, newDiags := hclsyntax.ParseExpression([]byte(output.NewName), "", hcl.InitialPos)
+		oldRef, oldOK := oldExpr.(*hclsyntax.ScopeTraversalExpr)
+		newRef, newOK := newExpr.(*hclsyntax.ScopeTraversalExpr)
+		if oldDiags.HasErrors() || newDiags.HasErrors() || !oldOK || !newOK {
+			continue
+		}
+		oldName := string(hclwrite.TokensForTraversal(oldRef.Traversal).Bytes())
+		if _, exists := replacements[oldName]; !exists {
+			replacements[oldName] = string(hclwrite.TokensForTraversal(newRef.Traversal).Bytes())
+		}
+	}
+	return replacements
 }
 
 // UpdateMigratedResourceBlock searches tf files in working directory and update generic patch resource's target
