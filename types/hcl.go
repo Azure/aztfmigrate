@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"sort"
 	"strings"
 
 	"github.com/Azure/aztfmigrate/helper"
@@ -85,6 +86,7 @@ func ReplaceResourceBlock(workingDirectory, targetAddress string, newBlocks []*h
 
 // ReplaceGenericOutputs searches tf files in working directory and replace generic resource's output with new address
 func ReplaceGenericOutputs(workingDirectory string, outputs []Output) error {
+	replacements := outputReplacements(outputs)
 	for _, file := range helper.ListHclFiles(workingDirectory) {
 		// #nosec G304
 		src, err := os.ReadFile(filepath.Join(workingDirectory, file.Name()))
@@ -100,27 +102,79 @@ func ReplaceGenericOutputs(workingDirectory string, outputs []Output) error {
 				continue
 			}
 			if block != nil {
-				ReplaceOutputs(block, outputs)
+				replaceOutputs(block, replacements)
 			}
 		}
 		if err := os.WriteFile(filepath.Join(workingDirectory, file.Name()), hclwrite.Format(f.Bytes()), 0600); err != nil { // #nosec G703
-			log.Printf("[Error] saving configuration %s: %+v", file.Name(), err)
+			return fmt.Errorf("saving configuration %s: %w", file.Name(), err)
 		}
 	}
 	return nil
 }
 
-func ReplaceOutputs(block *hclwrite.Block, outputs []Output) {
+func replaceOutputs(block *hclwrite.Block, replacements map[string]string) {
+	if len(replacements) == 0 {
+		return
+	}
 	for attrName, attr := range block.Body().Attributes() {
-		attrValue := string(attr.Expr().BuildTokens(nil).Bytes())
-		for _, output := range outputs {
-			attrValue = strings.ReplaceAll(attrValue, output.OldName, output.NewName)
+		source := attr.Expr().BuildTokens(nil).Bytes()
+		expr, diags := hclsyntax.ParseExpression(source, "", hcl.InitialPos)
+		if diags.HasErrors() {
+			continue
 		}
-		block.Body().SetAttributeRaw(attrName, helper.GetTokensForExpression(attrValue))
+		refs := expr.Variables()
+		sort.Slice(refs, func(i, j int) bool {
+			return refs[i][0].SourceRange().Start.Byte < refs[j][0].SourceRange().Start.Byte
+		})
+
+		var rewritten strings.Builder
+		last := 0
+		for _, ref := range refs {
+			for length := len(ref); length > 0; length-- {
+				prefix := string(hclwrite.TokensForTraversal(ref[:length]).Bytes())
+				replacement, ok := replacements[prefix]
+				if !ok {
+					continue
+				}
+				if replacement != prefix {
+					start := ref[0].SourceRange().Start.Byte
+					rewritten.Write(source[last:start])
+					rewritten.WriteString(replacement)
+					last = ref[length-1].SourceRange().End.Byte
+				}
+				break
+			}
+		}
+		if last != 0 {
+			rewritten.Write(source[last:])
+			result := rewritten.String()
+			if _, diags := hclsyntax.ParseExpression([]byte(result), "", hcl.InitialPos); !diags.HasErrors() {
+				block.Body().SetAttributeRaw(attrName, helper.GetTokensForExpression(result))
+			}
+		}
 	}
-	for index := range block.Body().Blocks() {
-		ReplaceOutputs(block.Body().Blocks()[index], outputs)
+	for _, child := range block.Body().Blocks() {
+		replaceOutputs(child, replacements)
 	}
+}
+
+func outputReplacements(outputs []Output) map[string]string {
+	replacements := make(map[string]string, len(outputs))
+	for _, output := range outputs {
+		// Parse expressions to support Terraform's legacy dotted numeric indexes.
+		oldExpr, oldDiags := hclsyntax.ParseExpression([]byte(output.OldName), "", hcl.InitialPos)
+		newExpr, newDiags := hclsyntax.ParseExpression([]byte(output.NewName), "", hcl.InitialPos)
+		oldRef, oldOK := oldExpr.(*hclsyntax.ScopeTraversalExpr)
+		newRef, newOK := newExpr.(*hclsyntax.ScopeTraversalExpr)
+		if oldDiags.HasErrors() || newDiags.HasErrors() || !oldOK || !newOK {
+			continue
+		}
+		oldName := string(hclwrite.TokensForTraversal(oldRef.Traversal).Bytes())
+		if _, exists := replacements[oldName]; !exists {
+			replacements[oldName] = string(hclwrite.TokensForTraversal(newRef.Traversal).Bytes())
+		}
+	}
+	return replacements
 }
 
 // UpdateMigratedResourceBlock searches tf files in working directory and update generic patch resource's target
