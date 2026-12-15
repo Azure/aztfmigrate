@@ -8,7 +8,7 @@ import (
 	"github.com/hashicorp/hcl/v2/hclwrite"
 )
 
-func TestReplaceOutputsPreservesLiteralText(t *testing.T) {
+func TestReplaceOutputReferencesPreservesLiteralText(t *testing.T) {
 	const config = `locals {
   app_id       = azapi_resource.app.output.id
   description  = "Previously managed as azapi_resource.app.output"
@@ -22,11 +22,12 @@ func TestReplaceOutputsPreservesLiteralText(t *testing.T) {
 	}
 	block := file.Body().Blocks()[0]
 
-	ReplaceOutputs(block, []Output{
+	replacements := outputReplacements([]Output{
 		{OldName: "azapi_resource.app", NewName: "azurerm_linux_web_app.app"},
 		{OldName: "azapi_resource.app.output", NewName: "azurerm_linux_web_app.app"},
 		{OldName: `azapi_resource.app["prod"].output.names.0`, NewName: `azurerm_linux_web_app.app["prod"].name`},
 	})
+	replaceOutputReferences(block, replacements)
 
 	appID := block.Body().GetAttribute("app_id").Expr().BuildTokens(nil).Bytes()
 	if got, want := strings.TrimSpace(string(appID)), "azurerm_linux_web_app.app.id"; got != want {

@@ -112,10 +112,6 @@ func ReplaceGenericOutputs(workingDirectory string, outputs []Output) error {
 	return nil
 }
 
-func ReplaceOutputs(block *hclwrite.Block, outputs []Output) {
-	replaceOutputReferences(block, outputReplacements(outputs))
-}
-
 func outputReplacements(outputs []Output) map[string]string {
 	replacements := make(map[string]string, len(outputs))
 	for _, output := range outputs {
