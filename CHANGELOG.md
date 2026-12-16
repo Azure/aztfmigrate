@@ -1,3 +1,18 @@
+## v2.9.3
+
+BUG FIXES:
+- Escape HCL string values and object keys correctly during migration, preserving values such as Windows paths ([#180](https://github.com/Azure/aztfmigrate/pull/180)).
+- Rewrite only Terraform output references during migration, preserving quoted text and references to similarly named resources ([#181](https://github.com/Azure/aztfmigrate/pull/181)).
+
+DEPENDENCIES:
+- Update `azcore` to v1.23.1, HCL to v2.25.0, and `terraform-exec` to v0.25.3; refresh indirect dependencies and remove the unused `go-git` requirement ([#170](https://github.com/Azure/aztfmigrate/pull/170)).
+
+
+## v2.9.2
+
+DEPENDENCIES:
+- Bump `go-git` from v5.19.1 to v5.19.2 ([#165](https://github.com/Azure/aztfmigrate/pull/165)).
+
 ## v2.9.1
 Target azurerm version: v4.81.0
 
